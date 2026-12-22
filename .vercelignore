@@ -1,0 +1,9 @@
+.env*
+*.ndjson
+*.zip
+backups/
+tests/
+.git/
+.vercel/
+.next/
+node_modules/

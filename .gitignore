@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+dist/
+.julz/
+.env*
+!.env.example
+.vercel/
+*.log
+*.ndjson
+*.zip
+backups/
+.DS_Store
+*.env

@@ -1,0 +1,29 @@
+{
+  "name": "julz-scents-and-skin-oasis",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
+    "start": "next start",
+    "test": "node --test tests/*.test.mjs",
+    "check:backup": "node scripts/migrate.mjs check",
+    "migrate": "node scripts/migrate.mjs apply",
+    "verify": "node scripts/migrate.mjs verify",
+    "preflight": "node scripts/preflight.mjs"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "lucide-react": "^0.577.0",
+    "@fontsource-variable/dm-sans": "^5.2.0",
+    "@fontsource-variable/bodoni-moda": "^5.2.0",
+    "@fontsource/cormorant-garamond": "^5.2.0",
+    "@fontsource/instrument-serif": "^5.2.0",
+    "@supabase/supabase-js": "2.121.0"
+  }
+}

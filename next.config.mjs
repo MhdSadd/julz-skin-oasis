@@ -1,0 +1,18 @@
+export default {
+  trailingSlash: true,
+  skipTrailingSlashRedirect: true,
+  poweredByHeader: false,
+  devIndicators: false,
+  images: {unoptimized:true},
+  experimental: {cpus:2},
+  async headers(){
+    return [
+      {source:'/:path*',headers:[
+        {key:'X-Content-Type-Options',value:'nosniff'},
+        {key:'Referrer-Policy',value:'strict-origin-when-cross-origin'},
+        {key:'Content-Security-Policy',value:"frame-ancestors 'none'; object-src 'none'; base-uri 'self'"},
+      ]},
+      {source:'/admin/:path*',headers:[{key:'X-Robots-Tag',value:'noindex, nofollow'},{key:'Referrer-Policy',value:'no-referrer'}]}
+    ]
+  }
+}
