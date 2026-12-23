@@ -1,9 +1,10 @@
 'use client'
-import {useEffect,useState,useRef,createContext,useContext} from 'react'
-import {Search,Heart,Menu,ShoppingBag,MapPin,Phone,Clock3,Plus,Minus,Check,Trash2,MessageCircle,Copy,Play,Pause,Maximize2} from 'lucide-react'
-import {Logo,Modal,IconButton,Select,useStored,request} from './UI'
+import {useEffect,useState,useRef,useMemo,createContext,useContext} from 'react'
+import Cal,{getCalApi} from '@calcom/embed-react'
+import {Search,Heart,Menu,ShoppingBag,MapPin,Phone,Clock3,Plus,Minus,Trash2,MessageCircle,Copy,Play,Pause,Maximize2,ChevronLeft,ChevronRight,Volume2,VolumeX,CalendarDays} from 'lucide-react'
+import {Logo,Modal,IconButton,Select,ThemeToggle,useStored,request} from './UI'
 import {Reviews} from './Reviews'
-import {defaultStore,toStorefront,serviceTarget,linkFor,formatPrice,tel,wa,sms,searchProducts} from '../lib/store.mjs'
+import {defaultStore,toStorefront,serviceTarget,categoriesOf,linkFor,formatPrice,tel,wa,sms,calPath,searchProducts} from '../lib/store.mjs'
 
 const Context=createContext(null)
 const useShop=()=>useContext(Context)
@@ -24,6 +25,8 @@ export default function Store({catalogue=false}){
   const {products,categories,shop,services}=data.content
   const category=categories.some(c=>c.id===requestedCategory)?requestedCategory:'all'
   const service=services.find(s=>s.id===panel||'film:'+s.id===panel)
+  const banner=panel?.startsWith('film:banner:')&&data.content.banners[Number(panel.slice(12))]
+  const bannerFilm=banner?.film&&{id:serviceTarget(banner.target),title:banner.title.replace('\n',' '),film:banner.film,image:banner.image,button:banner.button,href:banner.target==='all'?'#masks':linkFor(banner.target)}
   const product=products.find(p=>p.id===detail)
   const bagProducts=products.filter(p=>Number.isSafeInteger(bag[p.id])&&bag[p.id]>0)
   const count=bagProducts.reduce((n,p)=>n+bag[p.id],0)
@@ -90,7 +93,7 @@ export default function Store({catalogue=false}){
       <Visit/>
     </main>
     <Footer/>
-    {product?<Details key={product.id} p={product} back={panel?()=>setDetail(''):undefined}/>:(
+    {product?<Details key={product.id} p={product} back={panel?()=>setDetail(''):undefined}/>:bannerFilm?<Film item={bannerFilm}/>:(
       service?(panel.startsWith('film:')&&service.film?<Film item={service}/>:<ServicePanel key={service.id} item={service}/>):panel==='flyer'?<Flyer/>:panel==='search'?<SearchPanel/>:panel==='bag'?<BagPanel/>:panel==='saved'?<SavedPanel/>:panel==='menu'?<MenuPanel/>:null
     )}
   </Context.Provider>
@@ -117,6 +120,7 @@ function Header(){
       <nav aria-label="Main" className="main-links"><NavLinks/></nav>
       <div className="tools">
         <IconButton className="big-search" label="Search products" onClick={()=>show('search')}><Search/></IconButton>
+        <ThemeToggle/>
         <IconButton label="Wishlist" onClick={()=>show('saved')}><Heart/>{favourites.length>0&&<span className="badge">{favourites.length}</span>}</IconButton>
         <IconButton label={'Shopping bag, '+count+' items'} onClick={()=>show('bag')}><ShoppingBag/><span className="badge">{count}</span></IconButton>
       </div>
@@ -133,12 +137,42 @@ function MenuPanel(){
 function Hero(){
   const {banners,show,services}=useShop()
   const [slide,choose]=useState(0)
+  const [held,setHeld]=useState({hover:false,focus:false,touch:false,away:false})
+  const [still,setStill]=useState(false)
   const start=useRef(null)
-  const idx=slide%banners.length
+  const count=banners.length
+  const idx=slide%count
   const b=banners[idx]
   const action=serviceTarget(b.target)
-  const video=services.find(s=>s.id===(action||'wholesale'))?.film
+  const video=b.film||services.find(s=>s.id===(action||'wholesale'))?.film
   const heroRef=useRef()
+  const autoplay=count>1&&!still
+  const running=autoplay&&!held.hover&&!held.focus&&!held.touch&&!held.away
+  const go=step=>choose(s=>(s%count+step+count)%count)
+  const hold=(key,value)=>setHeld(h=>h[key]===value?h:{...h,[key]:value})
+  useEffect(()=>{
+    const node=heroRef.current
+    const reduce=matchMedia('(prefers-reduced-motion: reduce)')
+    const motion=()=>setStill(reduce.matches)
+    let inView=true
+    const away=()=>hold('away',document.hidden||!inView)
+    const watch=new IntersectionObserver(([entry])=>{inView=entry.isIntersecting;away()})
+    let last=-1e9,sum=0,spent=false
+    const wheel=e=>{
+      if(Math.abs(e.deltaX)<=Math.abs(e.deltaY))return
+      e.preventDefault()
+      if(e.timeStamp-last>250){sum=0;spent=false}
+      last=e.timeStamp
+      if(spent)return
+      sum+=e.deltaX
+      if(Math.abs(sum)<60)return
+      spent=true
+      go(sum>0?1:-1)
+    }
+    motion();watch.observe(node)
+    reduce.addEventListener('change',motion);document.addEventListener('visibilitychange',away);node.addEventListener('wheel',wheel,{passive:false})
+    return ()=>{watch.disconnect();reduce.removeEventListener('change',motion);document.removeEventListener('visibilitychange',away);node.removeEventListener('wheel',wheel)}
+  },[count])
   useEffect(()=>{
     const node=heroRef.current
     const reduce=matchMedia('(prefers-reduced-motion: reduce)')
@@ -152,26 +186,37 @@ function Hero(){
     window.addEventListener('scroll',move,{passive:true});reduce.addEventListener('change',move);move()
     return ()=>{cancelAnimationFrame(frame);window.removeEventListener('scroll',move);reduce.removeEventListener('change',move)}
   },[])
-  return <section ref={heroRef} aria-label="At Julz" aria-roledescription="carousel" className={'hero '+(b.image==='/images/community.webp'?'hero-community':b.image==='/images/skin.webp'?'hero-skin':'')}
-    onTouchStart={e=>{start.current=[e.touches[0].clientX,e.touches[0].clientY]}}
-    onTouchEnd={e=>{if(!start.current)return;const diff=e.changedTouches[0].clientX-start.current[0];if(Math.abs(diff)>60&&Math.abs(e.changedTouches[0].clientY-start.current[1])<45)choose((idx+(diff<0?1:-1)+banners.length)%banners.length);start.current=null}}>
+  return <section ref={heroRef} aria-label="At Julz" aria-roledescription="carousel" className={'hero '+(b.image==='/images/community.webp'?'hero-community':b.image==='/images/skin.webp'?'hero-skin':'')+(autoplay?' autoplay':'')+(running?' running':'')}
+    onPointerEnter={e=>{if(e.pointerType==='mouse')hold('hover',true)}}
+    onPointerLeave={()=>hold('hover',false)}
+    onFocus={e=>hold('focus',e.target.matches(':focus-visible'))}
+    onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))hold('focus',false)}}
+    onKeyDown={e=>{if(count>1&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();go(e.key==='ArrowRight'?1:-1)}}}
+    onTouchStart={e=>{hold('touch',true);start.current=[e.touches[0].clientX,e.touches[0].clientY]}}
+    onTouchCancel={()=>{hold('touch',false);start.current=null}}
+    onTouchEnd={e=>{if(e.touches.length===0)hold('touch',false);if(!start.current)return;const diff=e.changedTouches[0].clientX-start.current[0];if(Math.abs(diff)>60&&Math.abs(e.changedTouches[0].clientY-start.current[1])<45)go(diff<0?1:-1);start.current=null}}>
     <div key={b.image} className="hero-media"><img src={b.image} fetchPriority="high" alt="" draggable="false"/></div>
     <div className="wrap hero-inside">
-      <div className="hero-copy" key={idx} aria-live="polite">
+      <div className="hero-copy" key={idx} aria-live={running?'off':'polite'}>
         <h1 className={b.title.length>27?'long':''}>{b.title}</h1>
         <p>{b.copy}</p>
         {action?<button className="btn hero-button" onClick={()=>show(action)}>{b.button}</button>:<a className="btn hero-button" href={b.target==='all'?'#masks':linkFor(b.target)}>{b.button}</a>}
       </div>
     </div>
-    {video&&<button className="seal" aria-label={action==='community'?'Watch the seller guide':action?'Watch the service film':'Watch the sheet mask film'} onClick={()=>show('film:'+(action||'wholesale'))}>
+    {video&&<button className="seal" aria-label={b.film?'Watch the film':action==='community'?'Watch the seller guide':action?'Watch the service film':'Watch the sheet mask film'} onClick={()=>show(b.film?'film:banner:'+idx:'film:'+(action||'wholesale'))}>
       <svg viewBox="0 0 112 112" aria-hidden="true">
         <defs><path id="film-ring" d="M 56 56 m -42 0 a 42 42 0 1 1 84 0 a 42 42 0 1 1 -84 0"/></defs>
         <text><textPath href="#film-ring" textLength="262">PLAY FILM • JULZ SCENTS AND SKIN OASIS • </textPath></text>
       </svg>
       <span><Play size={23} fill="currentColor"/></span>
     </button>}
-    {banners.length>1&&<div className="dots" aria-label="Choose a banner">
-      {banners.map((banner,i)=><button key={i} aria-current={i===idx?'true':undefined} aria-label={'Show '+banner.title.replace('\n',' ')} onClick={()=>choose(i)}><span/></button>)}
+    {count>1&&<div className="carousel-controls">
+      <button className="carousel-arrow" aria-label="Previous banner" onClick={()=>go(-1)}><ChevronLeft size={18}/></button>
+      <div className="dots" role="group" aria-label="Choose a banner">
+        {banners.map((banner,i)=><button key={i} aria-current={i===idx?'true':undefined} aria-label={'Show '+banner.title.replace('\n',' ')} onClick={()=>choose(i)}
+          onAnimationEnd={e=>{if(e.animationName==='dot-fill')go(1)}}><span/></button>)}
+      </div>
+      <button className="carousel-arrow" aria-label="Next banner" onClick={()=>go(1)}><ChevronRight size={18}/></button>
     </div>}
   </section>
 }
@@ -193,10 +238,17 @@ function Reveal({children,delay=0,className=''}){
   return <div ref={ref} className={className}>{children}</div>
 }
 
+// Each browser exposes this differently; one with none of these shows the sound button anyway.
+function hasAudio(video){
+  if('mozHasAudio' in video)return video.mozHasAudio
+  if('audioTracks' in video)return video.audioTracks.length>0
+  if('webkitAudioDecodedByteCount' in video)return video.webkitAudioDecodedByteCount>0
+  return true
+}
 function InlineFilm({item}){
   const ref=useRef(null)
   const {show,panel}=useShop()
-  const [playing,setPlaying]=useState(false),[bad,setBad]=useState(false)
+  const [playing,setPlaying]=useState(false),[bad,setBad]=useState(false),[sound,setSound]=useState(false),[audible,setAudible]=useState(false)
   const pause=useRef(false)
   useEffect(()=>{
     const video=ref.current
@@ -217,9 +269,15 @@ function InlineFilm({item}){
     if(playing){pause.current=true;el.pause()}
     else{pause.current=false;el.play().catch(()=>setBad(true))}
   }
+  function listen(){
+    const el=ref.current
+    el.muted=!el.muted
+    if(!el.muted&&el.paused){pause.current=false;el.play().catch(()=>{el.muted=true})}
+  }
   return <div className="service-photo loop">
-    {bad?<img src={item.image} alt=""/>:<><video ref={ref} src={item.film} poster={item.image} loop muted playsInline preload="none" aria-label={item.title+' film'} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onError={()=>setBad(true)}/>
-    <IconButton className="film-toggle" label={playing?'Pause video':'Play video'} onClick={toggle}>{playing?<Pause size={17}/>:<Play size={17}/>}</IconButton></>}
+    {bad?<img src={item.image} alt=""/>:<><video ref={ref} src={item.film} poster={item.image} loop muted playsInline preload="none" aria-label={item.title+' film'} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onVolumeChange={e=>setSound(!e.currentTarget.muted)} onTimeUpdate={e=>{if(!audible&&hasAudio(e.currentTarget))setAudible(true)}} onError={()=>setBad(true)}/>
+    <IconButton className="film-toggle" label={playing?'Pause video':'Play video'} onClick={toggle}>{playing?<Pause size={17}/>:<Play size={17}/>}</IconButton>
+    {audible&&<IconButton className="film-toggle film-sound" label={sound?'Mute video':'Turn sound on'} onClick={listen}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}</IconButton>}</>}
     <button className="open-frame" aria-label="Open wholesale video" onClick={()=>show('film:wholesale')}><Maximize2 size={17}/></button>
   </div>
 }
@@ -242,19 +300,56 @@ function Services(){
 function Film({item}){
   const {show,close}=useShop()
   const [fail,setFail]=useState(false)
+  const ref=useRef(null)
   const lesson=item.film==='/films/lesson.mp4'
+  useEffect(()=>{
+    const video=ref.current
+    if(!video)return
+    // The shopper asked for this film, so try sound first. Browsers that block it still play muted with the volume control.
+    video.muted=false
+    video.play().catch(()=>{video.muted=true;video.play().catch(()=>{})})
+  },[item.film])
   return <Modal label={lesson?'Choosing a mask for your customer':item.title} onClose={close} styleName="cinema">
     {fail?<p role="alert">Video playback is unavailable. <a className="underline" href={item.film} download>Download the video</a></p>:
-      <video key={item.film} preload="metadata" controls playsInline autoPlay muted loop={item.film==='/films/wholesale.mp4'} src={item.film} poster={lesson?'/images/lesson.webp':item.image} onError={()=>setFail(true)} aria-label={item.title+' film'}/>}
+      <video ref={ref} key={item.film} preload="metadata" controls playsInline loop={item.film==='/films/wholesale.mp4'} src={item.film} poster={lesson?'/images/lesson.webp':item.image} onError={()=>setFail(true)} aria-label={item.title+' film'}/>}
     {lesson&&<details><summary>Read the guide</summary><p>Ask what the customer wants from a mask and what their routine looks like. Check the label together for ingredients they avoid. Point out the directions and timing on the pack.</p></details>}
-    <div className="film-bar"><button className="btn" onClick={()=>show(item.id)}>{item.button}</button><a href={shopLink} className="underline">Shop masks</a></div>
+    <div className="film-bar">{item.id?<button className="btn" onClick={()=>show(item.id)}>{item.button}</button>:<a className="btn" href={item.href} onClick={close}>{item.button}</a>}<a href={shopLink} className="underline">Shop masks</a></div>
   </Modal>
 }
 
+const sampleHint='WhatsApp opens with a sample message. Edit it or write your own — keep it short and straight to the point.'
+function useDraft(sample){
+  const [custom,setCustom]=useState(null)
+  return {
+    text:custom?custom.text:sample,
+    edited:!!custom,
+    stale:!!custom&&custom.from!==sample,
+    edit:text=>setCustom(c=>({text,from:c?c.from:sample})),
+    reset:()=>setCustom(null),
+  }
+}
+function MessageDraft({draft,limit,label}){
+  const box=useRef(null),[copied,setCopied]=useState('')
+  useEffect(()=>setCopied(''),[draft.text])
+  async function copy(){
+    try{await navigator.clipboard.writeText(draft.text);setCopied('Copied')}
+    catch{box.current.focus();box.current.select();setCopied('Selected — copy it from your keyboard')}
+  }
+  const max=Math.max(limit,draft.text.length)
+  return <div className="message-draft">
+    <label htmlFor="message-draft"><strong>{label}</strong></label>
+    <small id="message-draft-note">This is only a sample. Edit it or write your own — keep it short and straight to the point.</small>
+    <textarea id="message-draft" ref={box} aria-describedby="message-draft-note" rows={Math.min(6,Math.max(3,draft.text.split('\n').length))} maxLength={max} value={draft.text} onChange={e=>draft.edit(e.target.value)}/>
+    <div className="draft-foot">
+      <span aria-live="polite">{copied||draft.text.length+' / '+max}</span>
+      {draft.edited&&<button className="underline" onClick={draft.reset}>{draft.stale?'Your choices changed — use the new sample':'Use the sample again'}</button>}
+      <button className="underline" onClick={copy} disabled={!draft.text.trim()}><Copy size={15}/>Copy</button>
+    </div>
+  </div>
+}
 function ServicePanel({item}){
   const {shop,close,show}=useShop()
   const [qty,change]=useState(''),[variant,select]=useState('Assorted sheet masks')
-  const [copied,setCopied]=useState(false),[fallback,manual]=useState(false)
   const wholesale=item.id==='wholesale',learn=item.id==='community'
   const [bought,setBought]=useState(false)
   const message='Hello '+shop.wordmark+'! '+(wholesale?
@@ -262,27 +357,57 @@ function ServicePanel({item}){
     learn?(bought?'I’ve bought sheet masks from you. How do I join your learning community?':'I’d like to buy sheet masks and join your learning community. What are the next steps?'):
     item.id==='consultation'?'I’d like a skin consultation. Please let me know your available times, location and fee.':
     'I’m interested in '+item.title+'. Please share the price, availability and how to get started.')
-  useEffect(()=>{setCopied(false);manual(false)},[message])
-  async function copy(){try{await navigator.clipboard.writeText(message);setCopied(true)}catch{manual(true)}}
-  return <Modal label={item.title} onClose={close} styleName="service-panel">
-    <div className="panel-body">
+  const draft=useDraft(message),blank=!draft.text.trim()
+  const consult=item.id==='consultation',booking=consult&&calPath(shop.booking)&&shop.booking
+  const [picking,pick]=useState(false)
+  return <Modal label={item.title} onClose={close} styleName={'service-panel'+(picking?' booking':'')} back={picking?()=>pick(false):undefined}>
+    {picking?<CalBooker link={booking}/>:<div className="panel-body">
       <img className={'panel-shot '+item.id} src={item.id==='wholesale'?'/images/assortment.webp':item.image} alt=""/>
       <p>{item.copy}</p>
       {wholesale?<><label>What would you like to stock?<Select value={variant} onChange={e=>select(e.target.value)}><option>Assorted sheet masks</option><option>Men’s sheet masks</option><option>One variety of sheet mask</option></Select></label>
         <label>Number of masks (optional)<input min={1} type="text" inputMode="numeric" placeholder="Enter a quantity" value={qty} onChange={e=>change(e.target.value.replace(/\D/g,'').replace(/^0+/,'').slice(0,7))}/></label></>:
-        learn?<label>Have you bought masks from Julz?<Select value={bought?'yes':'no'} onChange={e=>setBought(e.target.value==='yes')}><option value="yes">Yes, I’ve made a purchase</option><option value="no">I’d like to buy first</option></Select></label>:item.id==='consultation'?<p>Contact the shop to confirm the consultation fee and available times before visiting.</p>:null}
+        learn?<label>Have you bought masks from Julz?<Select value={bought?'yes':'no'} onChange={e=>setBought(e.target.value==='yes')}><option value="yes">Yes, I’ve made a purchase</option><option value="no">I’d like to buy first</option></Select></label>:consult?<p>{booking?'Pick a time that suits you online, or message the shop to ask about the fee and available times.':'Contact the shop to confirm the consultation fee and available times before visiting.'}</p>:null}
       {learn&&bought&&<p>Share your purchase details directly with Julz to request access.</p>}
       {learn&&!bought&&<a className="underline browse" href={shopLink}>Explore sheet masks</a>}
-      <div className="message-draft">
-        <strong>Enquiry</strong>
-        {fallback?<textarea aria-label="Enquiry text" readOnly value={message} onFocus={e=>e.target.select()}/>:<p>{message}</p>}
-        <button className="underline" onClick={copy}>{copied?'Copied':'Copy enquiry'}</button>
-      </div>
-      <a className="btn wide" href={shop.whatsapp?wa(shop.whatsapp,message):sms(shop.phone,message)}><MessageCircle size={18}/>{shop.whatsapp?'Open WhatsApp':'Open text message'}</a>
+      {booking&&<><button className="btn wide" onClick={()=>pick(true)}><CalendarDays size={18}/>Pick a time online</button><p className="or-message">or send a message</p></>}
+      <MessageDraft draft={draft} limit={500} label={consult?'Consultation request':'Enquiry'}/>
+      <a className={(booking?'outline':'btn')+' wide'} aria-disabled={blank||undefined} target={shop.whatsapp?'_blank':undefined} rel="noreferrer" href={shop.whatsapp?wa(shop.whatsapp,draft.text):sms(shop.phone,draft.text)}><MessageCircle size={18}/>{shop.whatsapp?(consult?'Request on WhatsApp':'Open WhatsApp'):'Open text message'}</a>
       <a className="call-menu" href={tel(shop.phone)}><Phone size={17}/>Call {shop.phone}</a>
       {item.film&&<button className="underline browse" onClick={()=>show('film:'+item.id)}>{learn?'Watch the seller guide':'Watch the film'}</button>}
-    </div>
+    </div>}
   </Modal>
+}
+const calBrand={light:{'cal-brand':'#103d2c'},dark:{'cal-brand':'#2f6b4f'}}
+function CalBooker({link}){
+  const [theme]=useState(()=>document.documentElement.dataset.theme==='dark'?'dark':'light')
+  const [status,setStatus]=useState('loading')
+  const config=useMemo(()=>({layout:'month_view',theme}),[theme])
+  useEffect(()=>{
+    let cal,live=true
+    const handlers={
+      linkReady:()=>setStatus(s=>s==='booked'?s:'ready'),
+      linkFailed:()=>setStatus('failed'),
+      bookingSuccessfulV2:()=>setStatus('booked'),
+    }
+    // Ad blockers can stop Cal.com's script, and then no event ever arrives.
+    const slow=setTimeout(()=>setStatus(s=>s==='loading'?'failed':s),15000)
+    getCalApi({namespace:'consultation'}).then(api=>{
+      if(!live)return
+      cal=api
+      api('ui',{theme,cssVarsPerTheme:calBrand,layout:'month_view'})
+      for(const [action,callback] of Object.entries(handlers))api('on',{action,callback})
+    })
+    return ()=>{
+      live=false;clearTimeout(slow)
+      if(cal)for(const [action,callback] of Object.entries(handlers))cal('off',{action,callback})
+    }
+  },[theme])
+  return <div className="booker">
+    <p className="booker-note" role="status">{status==='booked'?'You’re booked. Check your email for the confirmation from Cal.com.':status==='failed'?'The calendar didn’t load here.':'Choose a day and time for your consultation.'}</p>
+    {status==='loading'&&<p className="wait">Loading the calendar…</p>}
+    <Cal namespace="consultation" calLink={calPath(link)} config={config} className="cal-frame"/>
+    <a className={status==='failed'?'btn wide':'underline browse'} href={link} target="_blank" rel="noreferrer">{status==='failed'?'Open the calendar on Cal.com':'Open on Cal.com instead'}</a>
+  </div>
 }
 
 function Flyer(){
@@ -336,7 +461,7 @@ function ProductCard({p}){
 function Catalogue(){
   const {category,categories,categoryName,products,filter,ready,shop,error}=useShop()
   const [sort,sortBy]=useState('featured'),[inStock,only]=useState(false),[query,q]=useState('')
-  const items=searchProducts(products,query,categories).filter(p=>(category===all||p.category===category)&&(!inStock||p.inStock))
+  const items=searchProducts(products,query,categories).filter(p=>(category===all||categoriesOf(p).includes(category))&&(!inStock||p.inStock))
   if(sort==='featured')items.sort((a,b)=>Number(b.featured)-Number(a.featured))
   if(sort==='low'||sort==='high')items.sort((a,b)=>a.price==null&&b.price==null?0:a.price==null?1:b.price==null?-1:(a.price-b.price)*(sort==='low'?1:-1))
   if(sort==='name')items.sort((a,b)=>a.name.localeCompare(b.name))
@@ -360,6 +485,7 @@ function Visit(){
     <div className="visit-copy"><h2>{s.title}</h2><p>{s.story}</p>
       <ul><li><MapPin/>{s.area}</li><li><Clock3/>{s.hours}</li><li><Phone/><a href={tel(s.phone)}>{s.phone}</a></li></ul>
       <div className="visit-actions">{s.directions&&<a className="btn" href={s.directions} target="_blank" rel="noreferrer">Get directions</a>}<a className="underline" href={s.whatsapp?wa(s.whatsapp,'Hello, I have a question about the shop.'):tel(s.phone)}>{s.whatsapp?'Chat on WhatsApp':'Call the store'}</a></div>
+      {s.whatsapp&&<p className="wa-hint">{sampleHint}</p>}
     </div>
   </section>
 }
@@ -393,13 +519,14 @@ function Details({p,back}){
     <div className="detail-content">
       <img src={p.image} alt={p.name}/>
       <div className="details">
-        <a className="eyeline" href={linkFor(p.category)}>{categoryName(p.category)}</a>
+        <p className="eyeline detail-categories">{categoriesOf(p).map(id=><a key={id} href={linkFor(id)}>{categoryName(id)}</a>)}</p>
         <h2>{p.name}</h2>
         <div className="detail-price">{formatPrice(p.price)} {p.size&&<span>{p.size}</span>}</div>
         <p>{p.description}</p>
         {p.sample&&<p className="sample-note">Sample product. Confirm price and availability with the store.</p>}
         <div className="stock-line"><strong>{p.inStock===null?'Check availability':p.inStock?'In stock':'Out of stock'}</strong>{p.inStock!==false&&<Qty name={p.name} value={qty} onChange={amount}/>}</div>
         <div className="detail-actions">{p.inStock!==false?<button className="btn" disabled={error} onClick={()=>add(p,qty)}>Add to bag</button>:<a className="btn" href={shop.whatsapp?wa(shop.whatsapp,'Hello, when will '+p.name+' be back in stock?'):tel(shop.phone)}>Ask about restocking</a>}<Wish p={p}/></div>
+        {p.inStock===false&&shop.whatsapp&&<p className="wa-hint">{sampleHint}</p>}
       </div>
     </div>
   </Modal>
@@ -431,20 +558,16 @@ function SavedPanel(){
 }
 function BagPanel(){
   const {bag,bagProducts:items,count,close,shop,update,error}=useShop()
-  const [copied,setCopied]=useState(false),[fallback,setFallback]=useState(false)
   const available=items.filter(p=>p.inStock!==false)
   const total=available.some(p=>p.price===null)?null:available.reduce((sum,p)=>sum+p.price*bag[p.id],0)
   const sample=items.some(p=>p.sample)
   const message='Hello '+shop.wordmark+'! Please confirm the price and availability of:\n'+available.map(p=>bag[p.id]+' × '+p.name+(p.size?' ('+p.size+')':'')).join('\n')
-  function change(id,n){update(id,n);setCopied(false);setFallback(false)}
-  async function copy(){
-    try{await navigator.clipboard.writeText(message);setCopied(true);setTimeout(()=>setCopied(false),2500)}catch{setFallback(true)}
-  }
+  const draft=useDraft(message),blank=!draft.text.trim()
   return <Modal label={'Shopping bag ('+count+')'} onClose={close} styleName="bag-panel">
     {items.length?<><div className="panel-body">
       {items.map(p=><div key={p.id} className="bag-item">
-        <Result p={p}><IconButton label={'Remove '+p.name} onClick={()=>change(p.id,0)}><Trash2 size={18}/></IconButton></Result>
-        {p.inStock!==false&&<Qty value={bag[p.id]} name={p.name} onChange={v=>change(p.id,v)}/>}
+        <Result p={p}><IconButton label={'Remove '+p.name} onClick={()=>update(p.id,0)}><Trash2 size={18}/></IconButton></Result>
+        {p.inStock!==false&&<Qty value={bag[p.id]} name={p.name} onChange={v=>update(p.id,v)}/>}
       </div>)}
       {items.length!==available.length&&<p className="sample-note">Out-of-stock items are excluded from the estimate and enquiry.</p>}
       <button className="underline continue" onClick={close}>Continue shopping</button>
@@ -452,9 +575,8 @@ function BagPanel(){
     <div className="bag-base">
       {available.length>0&&<><div className="subtotal"><span>{sample?'Sample subtotal':'Estimated subtotal'}</span><strong>{formatPrice(total)}</strong></div>
       <p>{sample?'Sample prices only. ':''}{shop.whatsapp?'Confirm availability and prices with the shop before ordering.':'Check your list, then open a text message or call to confirm prices and availability.'}</p>
-      {fallback&&<textarea readOnly value={message} aria-label="Your shopping list" onFocus={e=>e.target.select()}/>}
-      {!shop.whatsapp&&!error&&<a className="btn wide" href={sms(shop.phone,message)}><MessageCircle size={18}/>Open text message</a>}
-      {shop.whatsapp&&!error?<a className="btn wide" target="_blank" rel="noreferrer" href={wa(shop.whatsapp,message)}><MessageCircle size={18}/>Enquire on WhatsApp</a>:<button className="underline copy-list" onClick={copy}>{copied?<><Check size={17}/>List copied</>:<><Copy size={17}/>Copy shopping list</>}</button>}</>}
+      <MessageDraft draft={draft} limit={1500} label="Your enquiry"/>
+      {!error&&<a className="btn wide" aria-disabled={blank||undefined} target={shop.whatsapp?'_blank':undefined} rel="noreferrer" href={shop.whatsapp?wa(shop.whatsapp,draft.text):sms(shop.phone,draft.text)}><MessageCircle size={18}/>{shop.whatsapp?'Enquire on WhatsApp':'Open text message'}</a>}</>}
       <a className="underline" href={tel(shop.phone)}>Call {shop.phone}</a>
     </div></>:<div className="empty"><ShoppingBag/><h3>Your bag is empty</h3><p>Keep the products you’d like to ask about together.</p><a href={shopLink} className="btn">Shop all products</a></div>}
   </Modal>

@@ -75,6 +75,8 @@ The offline check verifies the file, all media references, checksums and asset i
 
 The importer copies uploaded media to julz-media under the original names. It reads back every byte and validates the digest. It inserts the catalogue and all review rows in one database transaction. It preserves the revision, prices, stock values, draft flags, original timestamps, duplicate keys and moderation states. Static assets stay in public/ under the same paths. Do not change them until verification is complete.
 
+Run verify before turning on JULZ_WRITES_ENABLED. Once editing is on, every dashboard save deletes uploads the store no longer uses: replaced or removed photos and videos at once, and unsaved or unused uploads, including unused imported ones, once they are a day old. After that the bucket no longer matches the backup, so verify will report a difference.
+
 A successful run prints VERIFIED. Running the importer again against populated tables compares the records without overwriting them. After an interrupted upload, retry the same file. Existing objects must match byte for byte. If the destination differs, use a fresh project or reconcile the differences privately. Never truncate the tables or overwrite the original backup.
 
 ## 4. Confirm and switch

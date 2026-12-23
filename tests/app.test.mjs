@@ -4,7 +4,7 @@ import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {serve} from '../server/api.mjs'
-import {defaultStore} from '../lib/store.mjs'
+import {defaultStore,withDefaults,searchProducts,calPath} from '../lib/store.mjs'
 import {storageFor} from '../server/storage.mjs'
 import {hash,readBackup,staticFiles} from '../scripts/backup.mjs'
 import {move} from '../scripts/restore.mjs'
@@ -12,7 +12,21 @@ import {validate} from '../server/validate.mjs'
 const uid=crypto.randomUUID()
 const env={SUPABASE_URL:'https://example.supabase.co',SUPABASE_PUBLISHABLE_KEY:'sb_publishable_test',SUPABASE_SECRET_KEY:'sb_secret_test',JULZ_OWNER_ID:uid,JULZ_WRITES_ENABLED:'true'}
 const auth={getUser:async token=>({data:{user:{id:token==='other'?crypto.randomUUID():uid,email_confirmed_at:token==='unverified'?null:'2026-12-01',is_anonymous:token==='anonymous'}},error:token==='expired'?{}:null})}
-const store=()=>({provider:'Supabase',read:async()=>({content:structuredClone(defaultStore),revision:1}),reviews:async()=>[]})
+const store=()=>({provider:'Supabase',read:async()=>({content:structuredClone(defaultStore),revision:1}),reviews:async()=>[],tidy:async()=>{}})
+const day=24*60*60*1000
+function bucketDouble(objects,{bytes=new Uint8Array(64),saved=structuredClone(defaultStore)}={}){
+  const removed=[]
+  const media={
+    createSignedUploadUrl:async()=>({data:{token:'signed'}}),
+    createSignedUrl:async()=>({data:{signedUrl:'https://example.supabase.co/signed'}}),
+    info:async name=>objects.has(name)?{data:{size:objects.get(name).size,contentType:objects.get(name).type}}:{error:{status:404}},
+    list:async(_,{offset})=>({data:offset?[]:[...objects].map(([name,o])=>({id:name,name,created_at:o.created_at}))}),
+    remove:async names=>{for(const n of names){removed.push(n);objects.delete(n)}return {data:names.map(name=>({name}))}}
+  }
+  const db={storage:{from:()=>media},from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{revision:1,content:saved}})})})})}
+  const request=async()=>new Response(bytes)
+  return {db,removed,request}
+}
 const host='https://test.example'
 const call=(path,{token,storage=store(),runtime=env,headers={},method='GET',payload}={})=>serve(new Request(host+path,{
   method,headers:{origin:host,'Content-Type':'application/json','x-julz-edit':'1','x-julz-review':'1',...(token?{authorization:'Bearer '+token}:{}),...headers},body:payload&&JSON.stringify(payload)
@@ -76,16 +90,114 @@ test('no self-publication, consent enforced and moderation needs owner access',a
 })
 test('media upload tickets and final validation need the right type and size',async()=>{
   const bytes=await readFile(new URL('../public/images/film.webp',import.meta.url))
-  const storage=storageFor({storage:{from:()=>({createSignedUploadUrl:async()=>({data:{token:'signed'}}),download:async()=>({data:new Blob([bytes])})})}})
+  const objects=new Map()
+  const {db,removed,request}=bucketDouble(objects,{bytes})
+  const storage=storageFor(db,{request})
   const start={action:'start',type:'image/webp',size:bytes.length}
   const info=await storage.upload(start)
   assert.match(info.name,/\.webp$/)
-  await storage.upload({...start,action:'finish',name:info.name})
+  objects.set(info.name,{size:bytes.length,type:'image/webp'})
+  assert.deepEqual(await storage.upload({...start,action:'finish',name:info.name}),{image:'/media/'+info.name})
   await assert.rejects(()=>storage.upload({...start,action:'finish',name:info.name,size:44}))
+  assert.deepEqual(removed,[info.name],'a rejected upload is deleted from the bucket')
+  const fake=crypto.randomUUID()+'.mp4'
+  objects.set(fake,{size:bytes.length,type:'video/mp4'})
+  await assert.rejects(()=>storage.upload({action:'finish',type:'video/mp4',size:bytes.length,name:fake}),/does not match/)
+  assert.ok(!objects.has(fake),'a file whose contents do not match its type is deleted')
   await assert.rejects(()=>storage.upload({...start,size:5242881}))
   await assert.rejects(()=>storage.upload({...start,type:'image/svg+xml'}))
   await assert.rejects(()=>storage.upload({...start,type:'video/mp4',size:15728641}))
   await assert.rejects(()=>storage.link('../secret'))
+})
+test('replaced, deleted and abandoned media are removed from the bucket, and saved media is kept',async()=>{
+  const name=()=>crypto.randomUUID()+'.webp'
+  const [kept,replaced,deleted,fresh,abandoned]=[name(),name(),name(),name(),name()]
+  const now=Date.parse('2026-12-23T12:00:00Z'),old=new Date(now-2*day).toISOString()
+  const objects=new Map([kept,replaced,deleted,abandoned].map(n=>[n,{created_at:old}]))
+  objects.set(fresh,{created_at:new Date(now-60000).toISOString()})
+  const before=structuredClone(defaultStore)
+  before.products[0].image='/media/'+replaced
+  before.products[1].image='/media/'+kept
+  before.services[0].film='/media/'+deleted.replace('.webp','.mp4')
+  before.banners[0].image='/media/'+deleted
+  const after=structuredClone(before)
+  after.products[0].image='/media/'+name()
+  after.banners[0].image='/images/skin.webp'
+  after.services[0].film=''
+  const {db,removed}=bucketDouble(objects)
+  const result=await storageFor(db,{now:()=>now}).tidy(before,after)
+  assert.deepEqual(result,{replaced:3,abandoned:1})
+  assert.deepEqual(new Set(removed),new Set([replaced,deleted,deleted.replace('.webp','.mp4'),abandoned]))
+  assert.ok(objects.has(kept)&&objects.has(fresh),'saved media and recent unsaved uploads stay')
+})
+test('an unsaved upload can be discarded, but media the saved store uses cannot',async()=>{
+  const used=crypto.randomUUID()+'.webp',unsaved=crypto.randomUUID()+'.webp'
+  const saved=structuredClone(defaultStore)
+  saved.shop.image='/media/'+used
+  const objects=new Map([[used,{}],[unsaved,{}]])
+  const {db}=bucketDouble(objects,{saved})
+  const storage=storageFor(db)
+  assert.deepEqual(await storage.upload({action:'discard',name:used}),{kept:true})
+  assert.deepEqual(await storage.upload({action:'discard',name:unsaved}),{removed:true})
+  assert.deepEqual([...objects.keys()],[used])
+  await assert.rejects(()=>storage.upload({action:'discard',name:'../julz_store'}))
+})
+test('saving cleans up media after the write, and a cleanup failure does not fail the save',async()=>{
+  const storage=store()
+  const calls=[]
+  storage.write=async()=>{calls.push('write')}
+  storage.tidy=async(before,after)=>{calls.push('tidy');assert.ok(before.products&&after.products);throw Error('bucket offline')}
+  const options={token:'owner',method:'PUT',storage,payload:{revision:1,content:defaultStore}}
+  const warn=console.warn;console.warn=()=>{}
+  try{assert.equal((await call('/api/admin',options)).status,200)}finally{console.warn=warn}
+  assert.deepEqual(calls,['write','tidy'])
+  calls.length=0
+  assert.equal((await call('/api/admin',{...options,payload:{revision:0,content:defaultStore}})).status,409)
+  assert.deepEqual(calls,[],'a stale revision neither writes nor deletes anything')
+})
+test('a product can be listed in several categories, and older single-category records still load',()=>{
+  const c=structuredClone(defaultStore)
+  c.products[0].categories=['wholesale','men']
+  assert.deepEqual(validate(c).products[0].categories,['wholesale','men'])
+  for(const bad of [[],['wholesale','wholesale'],['missing'],'wholesale',[42]]){
+    c.products[0].categories=bad
+    assert.throws(()=>validate(c),undefined,JSON.stringify(bad))
+  }
+  const legacy=structuredClone(defaultStore)
+  for(const p of legacy.products){p.category=p.categories[0];delete p.categories}
+  assert.deepEqual(validate(legacy),legacy,'backups in the old format validate unchanged')
+  const loaded=withDefaults(legacy).products
+  assert.deepEqual(loaded.map(p=>p.categories),[['wholesale'],['men']])
+  assert.ok(loaded.every(p=>!('category' in p)))
+  assert.deepEqual(searchProducts(withDefaults(c).products.slice(1),'for men',defaultStore.categories).map(p=>p.id),['sadoer'])
+})
+test('a banner can have its own play button video',()=>{
+  const c=structuredClone(defaultStore)
+  assert.deepEqual(validate(c),c,'banners saved before this field still validate unchanged')
+  const film='/media/'+crypto.randomUUID()+'.mp4'
+  c.banners[0].film=film
+  assert.equal(validate(c).banners[0].film,film)
+  c.banners[0].film=''
+  assert.ok(!('film' in validate(c).banners[0]),'removing the video leaves no empty field behind')
+  for(const bad of ['/media/'+crypto.randomUUID()+'.webp','https://elsewhere.example/a.mp4',42]){
+    c.banners[0].film=bad
+    assert.throws(()=>validate(c),/MP4/)
+  }
+})
+test('the shop can add an optional Cal.com consultation link',()=>{
+  const c=structuredClone(defaultStore)
+  assert.ok(!('booking' in validate(c).shop),'shops saved before this field still validate unchanged')
+  for(const [url,path] of [['https://cal.com/julz/consultation','julz/consultation'],['https://www.cal.com/julz/','julz'],['https://cal.com/team/julz/skin-check','team/julz/skin-check']]){
+    c.shop.booking=' '+url+' '
+    assert.equal(validate(c).shop.booking,url)
+    assert.equal(calPath(url),path)
+  }
+  c.shop.booking=''
+  assert.ok(!('booking' in validate(c).shop),'clearing the link leaves no empty field behind')
+  for(const bad of ['http://cal.com/julz','https://cal.com/','https://calendly.com/julz/30min','https://cal.com.evil.example/julz','https://user:pw@cal.com/julz','https://cal.com/julz?x=1','https://cal.com/a/b/c/d','javascript:alert(1)',42,'https://cal.com/'+'a'.repeat(250)]){
+    c.shop.booking=bad
+    assert.throws(()=>validate(c),/booking link/,String(bad))
+  }
 })
 test('the storefront has no dashboard links and the owner page uses password sign-in',async()=>{
   const page=await readFile(new URL('../components/Store.jsx',import.meta.url),'utf8')
@@ -99,7 +211,7 @@ test('new categories, services and links survive validation',()=>{
   const c=structuredClone(defaultStore)
   const id='cat-'+crypto.randomUUID()
   c.categories.push({id,name:'New category'})
-  c.products[0].category=id
+  c.products[0].categories=[id]
   c.services.push({...c.services[0],id:'srv-'+crypto.randomUUID(),title:'New service',film:''})
   c.banners[0].target='service:'+c.services.at(-1).id
   assert.deepEqual(validate(c),c)

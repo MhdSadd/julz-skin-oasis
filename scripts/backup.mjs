@@ -64,7 +64,7 @@ export async function readBackup(path,onFile){
   }
   ensure(record&&end&&end.files===files.length&&end.reviews===reviews.length&&end.checksum===checks.digest('hex'),'Backup incomplete or changed. Do not switch hosts.')
   const c=record.content
-  for(const ref of [c.shop.image,c.shop.flyer,...[...c.products,...c.banners,...c.services].map(item=>item.image),...c.services.map(x=>x.film).filter(Boolean)]){
+  for(const ref of [c.shop.image,c.shop.flyer,...[...c.products,...c.banners,...c.services].map(item=>item.image),...[...c.services,...c.banners].map(x=>x.film).filter(Boolean)]){
     ensure(ref.startsWith('/media/')?objects.has(ref.slice(7)):Object.hasOwn(manifest,ref),'Referenced file missing: '+ref)
   }
   return {record,reviews,files,pausedAt,checksum:end.checksum,staticCount:Object.keys(manifest).length}

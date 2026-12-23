@@ -87,7 +87,11 @@ async function api(req,storage,owner,enabled){
       const {content,revision}=parsed||{}
       if(!Number.isSafeInteger(revision)||revision<0)throw new Problem(400,'Reload the dashboard before saving.')
       const entry={content:validate(content),revision:revision+1,updated_at:new Date().toISOString()}
+      const before=await storage.read()
+      if(before.revision!==revision)throw new Problem(409,'This entry changed. Reload the dashboard before trying again.')
       await storage.write(entry,revision)
+      try{await storage.tidy(before.content,entry.content)}
+      catch{console.warn('Media cleanup is incomplete. The next save will retry it.')}
       return json({...entry,provider:storage.provider})
     }
     return json({error:'Not found.'},404)

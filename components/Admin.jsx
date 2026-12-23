@@ -18,7 +18,12 @@ import {
   HandHeart,
 } from "lucide-react";
 import { Logo, Modal, Select, IconButton, request } from "./UI";
-import { uploadMedia } from "../lib/browser.mjs";
+import {
+  uploadMedia,
+  preparePhoto,
+  prepareFilm,
+  discardUnused,
+} from "../lib/browser.mjs";
 import { ReviewDesk } from "./Reviews";
 import {
   serviceTarget,
@@ -103,6 +108,7 @@ export default function Admin({ onLogout }) {
   function go(i) {
     if (screen === i || disabled) return;
     if (dirty && !confirm("Discard changes to this section?")) return;
+    discardUnused(request, data.content);
     edit(data.content);
     err("");
     change(i);
@@ -122,6 +128,7 @@ export default function Admin({ onLogout }) {
       edit(r.content);
       pick(null);
       tell(message);
+      discardUnused(request, r.content);
     } catch (e) {
       err(e.message);
     } finally {
@@ -188,7 +195,7 @@ export default function Admin({ onLogout }) {
       name: "",
       description: "",
       price: null,
-      category: categories[0].id,
+      categories: [categories[0].id],
       size: "",
       image: "",
       inStock: null,
@@ -369,6 +376,7 @@ export default function Admin({ onLogout }) {
           cancel={() => {
             pick(null);
             err("");
+            discardUnused(request, data.content, draft);
           }}
           remove={() =>
             save(
@@ -417,7 +425,7 @@ function Inventory({
     [status, state] = useState("all");
   const items = searchProducts(products, search, categories).filter(
     (p) =>
-      (cat === "all" || cat === p.category) &&
+      (cat === "all" || p.categories.includes(cat)) &&
       (status === "all" ||
         (status === "hidden" && !p.published) ||
         (status === "unknown" && p.inStock === null) ||
@@ -537,7 +545,10 @@ function Inventory({
               </span>
             </button>
             <span className="cat-col">
-              {categories.find((c) => c.id === p.category)?.name}
+              {categories
+                .filter((c) => p.categories.includes(c.id))
+                .map((c) => c.name)
+                .join(", ")}
             </span>
             <span className="price-col">{formatPrice(p.price)}</span>
             <Stock
@@ -644,17 +655,10 @@ function Media({ label, image, onImage, uploading, wide = false, help }) {
     e.target.value = "";
     if (!item) return;
     err("");
-    if (
-      item.size > 5242880 ||
-      !["image/jpeg", "image/png", "image/webp"].includes(item.type)
-    )
-      return err("Choose a JPG, PNG or WebP file up to 5 MB.");
     busy(true);
     uploading(1);
     try {
-      const check = await createImageBitmap(item);
-      check.close();
-      const result = await uploadMedia(item, request);
+      const result = await uploadMedia(await preparePhoto(item), request);
       onImage(result.image);
     } catch (e) {
       err(e.message || "Choose a valid image.");
@@ -674,13 +678,16 @@ function Media({ label, image, onImage, uploading, wide = false, help }) {
       )}
       <div>
         <strong>{label}</strong>
-        <small>{help || "JPG, PNG or WebP, up to 5 MB"}</small>
+        <small>
+          {help ||
+            "JPG, PNG, WebP or HEIC. Large photos are resized automatically."}
+        </small>
         <input
           hidden
           ref={ref}
           onChange={file}
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
           aria-label={label}
         />
         <button
@@ -697,6 +704,83 @@ function Media({ label, image, onImage, uploading, wide = false, help }) {
           </p>
         )}
       </div>
+    </div>
+  );
+}
+function CategoryPicker({ categories, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e) => {
+      if (!ref.current?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+  const names = categories
+    .filter((c) => value.includes(c.id))
+    .map((c) => c.name);
+  function toggle(id) {
+    const on = value.includes(id);
+    if (on && value.length === 1) return;
+    onChange(
+      categories
+        .map((c) => c.id)
+        .filter((c) => (c === id ? !on : value.includes(c))),
+    );
+  }
+  return (
+    <div
+      className="field category-pick"
+      ref={ref}
+      onKeyDown={(e) => {
+        // Escape closes the list without also closing the product editor.
+        if (e.key === "Escape" && open) {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen(false);
+          ref.current.querySelector("button").focus();
+        }
+      }}
+      onBlur={(e) => {
+        if (e.relatedTarget && !ref.current.contains(e.relatedTarget))
+          setOpen(false);
+      }}
+    >
+      <span id="category-pick-label">Categories</span>
+      <button
+        type="button"
+        className="category-pick-button"
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-labelledby="category-pick-label category-pick-value"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span id="category-pick-value">
+          {names.join(", ") || "Choose categories"}
+        </span>
+        <ChevronDown size={16} aria-hidden />
+      </button>
+      {open && (
+        <div className="category-pick-menu" role="group" aria-label="Categories">
+          {categories.map((c) => {
+            const on = value.includes(c.id);
+            return (
+              <label key={c.id}>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={on && value.length === 1}
+                  onChange={() => toggle(c.id)}
+                />
+                <span>{c.name}</span>
+              </label>
+            );
+          })}
+          <small>Keep at least one ticked.</small>
+        </div>
+      )}
     </div>
   );
 }
@@ -764,19 +848,11 @@ function ProductEditor({
             placeholder: "e.g. SADOER sheet mask",
           })}
           <div className="two-fields">
-            <label className="field">
-              <span>Category</span>
-              <Select
-                value={p.category}
-                onChange={(e) => update("category", e.target.value)}
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
-            </label>
+            <CategoryPicker
+              categories={categories}
+              value={p.categories}
+              onChange={(v) => update("categories", v)}
+            />
             {field("size", "Size or pack quantity", {
               limit: 40,
               placeholder: "e.g. 25 ml or 1 dozen",
@@ -875,22 +951,27 @@ function ProductEditor({
   );
 }
 
-function FilmField({ s, uploading, onFilm }) {
+function FilmField({
+  film,
+  title,
+  original,
+  uploading,
+  onFilm,
+  label = "Service video",
+  help = "Use a short MP4 (H.264) up to 15 MB. The wholesale clip loops silently. Other videos open when tapped.",
+}) {
   const [error, err] = useState(""),
     [pending, set] = useState(false);
-  const original = defaultStore.services.find((x) => x.id === s.id)?.film;
   const ref = useRef();
   async function upload(e) {
     const file = e.target.files[0];
     e.target.value = "";
     if (!file) return;
     err("");
-    if (file.type !== "video/mp4" || file.size > 15728640)
-      return err("Choose an MP4 up to 15 MB.");
     set(true);
     uploading(1);
     try {
-      const result = await uploadMedia(file, request);
+      const result = await uploadMedia(await prepareFilm(file), request);
       onFilm(result.film);
     } catch (e) {
       err(e.message);
@@ -901,19 +982,15 @@ function FilmField({ s, uploading, onFilm }) {
   }
   return (
     <div className="video-field">
-      <strong>Service video</strong>
-      <small>
-        Use a short MP4 (H.264) up to 15 MB. The wholesale clip loops silently.
-        Other videos open when tapped.
-      </small>
-      {s.film && (
+      <strong>{label}</strong>
+      <small>{help}</small>
+      {film && (
         <video
           controls
           playsInline
-          muted
           preload="metadata"
-          src={s.film}
-          aria-label={s.title + " preview"}
+          src={film}
+          aria-label={title + " preview"}
         />
       )}
       <input
@@ -921,7 +998,7 @@ function FilmField({ s, uploading, onFilm }) {
         type="file"
         accept="video/mp4"
         hidden
-        aria-label={s.title + " video"}
+        aria-label={title + " video"}
         onChange={upload}
       />
       <div>
@@ -931,9 +1008,9 @@ function FilmField({ s, uploading, onFilm }) {
           disabled={pending}
           onClick={() => ref.current.click()}
         >
-          {pending ? "Uploading…" : s.film ? "Replace video" : "Upload video"}
+          {pending ? "Uploading…" : film ? "Replace video" : "Upload video"}
         </button>
-        {s.film && (
+        {film && (
           <button
             type="button"
             className="underline"
@@ -943,7 +1020,7 @@ function FilmField({ s, uploading, onFilm }) {
             Remove video
           </button>
         )}
-        {original && s.film !== original && (
+        {original && film !== original && (
           <button
             type="button"
             className="underline"
@@ -981,6 +1058,9 @@ function Homepage({
         </p>
         {banners.map((b, i) => {
           const set = (k, v) => updateList("banners", i, k, v);
+          const linked = services.find(
+            (s) => s.id === (serviceTarget(b.target) || "wholesale"),
+          );
           return (
             <details className="banner-edit" key={i} open={i === 0}>
               <summary>
@@ -996,7 +1076,22 @@ function Homepage({
                   uploading={uploading}
                   image={b.image}
                   onImage={(v) => set("image", v)}
-                  help="Use a wide photo (roughly 12∶5) with space for text on the left. Up to 5 MB."
+                  help="Use a wide photo (roughly 12∶5) with space for text on the left."
+                />
+                <FilmField
+                  label="Play button video"
+                  help={
+                    "Plays when shoppers tap the round play button on this banner. Use a short MP4 (H.264) up to 15 MB. " +
+                    (linked?.film
+                      ? "Without one, the button plays the “" +
+                        linked.title +
+                        "” service video."
+                      : "Without one, the play button is hidden.")
+                  }
+                  film={b.film || ""}
+                  title={b.title.replace("\n", " ")}
+                  uploading={uploading}
+                  onFilm={(v) => set("film", v)}
                 />
                 <Field
                   area={2}
@@ -1134,6 +1229,11 @@ function ShopForm({ shop, uploading, updateShop }) {
           placeholder: "+234",
           help: "Add a verified WhatsApp number with country code to enable bag enquiries. Leave blank for SMS, phone and copy-list options.",
         })}
+        {field("booking", "Cal.com consultation link", -250, {
+          type: "url",
+          placeholder: "https://cal.com/your-name/consultation",
+          help: "Optional. In Cal.com, open your consultation event and copy its link. Customers will pick a time right in the consultation panel. Leave blank to take bookings on WhatsApp only.",
+        })}
         {field("tiktok", "TikTok link", -250, {
           type: "url",
           placeholder: "https://www.tiktok.com/@…",
@@ -1171,6 +1271,11 @@ function CategoryEditor({ draft, edit, disabled, updateList }) {
     edit((d) => ({
       ...d,
       categories: d.categories.filter((c) => c.id !== cat.id),
+      products: d.products.map((p) =>
+        p.categories.includes(cat.id)
+          ? { ...p, categories: p.categories.filter((id) => id !== cat.id) }
+          : p,
+      ),
     }));
   }
   return (
@@ -1192,7 +1297,12 @@ function CategoryEditor({ draft, edit, disabled, updateList }) {
         its products and links together.
       </p>
       {categories.map((cat, i) => {
-        const count = products.filter((p) => p.category === cat.id).length;
+        const count = products.filter((p) =>
+          p.categories.includes(cat.id),
+        ).length;
+        const only = products.some(
+          (p) => p.categories.length === 1 && p.categories[0] === cat.id,
+        );
         const linked = banners.some((b) => b.target === cat.id);
         return (
           <div className="cat-entry" key={cat.id}>
@@ -1212,7 +1322,7 @@ function CategoryEditor({ draft, edit, disabled, updateList }) {
             <IconButton
               label={"Remove " + (cat.name || "new category")}
               disabled={
-                !!count || linked || disabled || categories.length === 1
+                only || linked || disabled || categories.length === 1
               }
               onClick={() => remove(cat)}
             >
@@ -1222,8 +1332,9 @@ function CategoryEditor({ draft, edit, disabled, updateList }) {
         );
       })}
       <small>
-        To remove a category, first move its products and change any banners
-        that link to it.
+        To remove a category, first give products that are only in it another
+        category and change any banners that link to it. Products that are also
+        in other categories stay in those.
       </small>
     </div>
   );
@@ -1318,7 +1429,11 @@ function ServiceEditor({
                   onImage={(v) => set("image", v)}
                 />
                 <FilmField
-                  s={s}
+                  film={s.film}
+                  title={s.title}
+                  original={
+                    defaultStore.services.find((x) => x.id === s.id)?.film
+                  }
                   uploading={uploading}
                   onFilm={(v) => set("film", v)}
                 />

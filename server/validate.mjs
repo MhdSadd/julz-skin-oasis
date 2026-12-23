@@ -1,8 +1,9 @@
-import {bundled, categories, serviceIds, defaultStore, serviceTarget} from '../lib/store.mjs'
+import {bundled, categories, serviceIds, defaultStore, serviceTarget, calPath} from '../lib/store.mjs'
 export class Problem extends Error {
   constructor(status,message) {super(message);this.status=status}
 }
 const invalid=message=>{throw new Problem(400,message)}
+const films=new Set(defaultStore.services.map(s=>s.film).filter(Boolean))
 function check(value,expected,label='entry') {
   if (!value || typeof value!=='object' || Array.isArray(value)) invalid('Check the '+label+'.')
   const data={}
@@ -37,6 +38,15 @@ export function validate(data) {
   link(shop.instagram,['instagram.com','www.instagram.com'],'Instagram')
   link(shop.tiktok,['tiktok.com','www.tiktok.com'],'TikTok')
   link(shop.facebook,['facebook.com','www.facebook.com','fb.com'],'Facebook')
+  // Optional so backups from before online booking still validate unchanged.
+  if(data.shop.booking!==undefined){
+    const v=data.shop.booking
+    if(typeof v!=='string'||v.length>250)invalid('Please check the booking link (up to 250 characters).')
+    if(v.trim()){
+      if(!calPath(v.trim()))invalid('Enter your Cal.com booking link, like https://cal.com/your-name/consultation.')
+      shop.booking=v.trim()
+    }
+  }
   const catNames=new Set(),catIds=new Set(),serviceNames=new Set(),serviceKeys=new Set()
   const cats=data.categories.map(c=>{
     const row=check(c,{id:48,name:40})
@@ -57,13 +67,26 @@ export function validate(data) {
     const row=check(b,{title:48,copy:150,button:30,image:90,target:60,visible:'bool'})
     if(row.target!=='all'&&!catIds.has(row.target)&&!services.some(s=>s.id===serviceTarget(row.target)&&s.visible))invalid('A banner links to an unavailable category or service. Change its destination in Homepage first.')
     if(row.title.split('\n').length>2)invalid('Use up to two lines for the heading.')
+    // Stored banners without a video have no film key, so older backups still validate unchanged.
+    if(b.film!==undefined&&typeof b.film!=='string')invalid('Choose an MP4 video.')
+    if(b.film){
+      if(!films.has(b.film)&&!/^\/media\/[a-f0-9-]{36}\.mp4$/.test(b.film))invalid('Choose an MP4 video.')
+      row.film=b.film
+    }
     return row
   })
   if(!banners.some(b=>b.visible))invalid('Keep at least one banner visible.')
   const ids=new Set()
   const products=data.products.map(p=>{
-    const row=check(p,{id:48,name:100,size:-40,category:48,description:-850,image:90,featured:'bool',sample:'bool',published:'bool'})
-    if(!catIds.has(row.category)||!/^[a-z0-9-]+$/.test(row.id)||ids.has(row.id))invalid('Check the product category and identifier.')
+    // Backups from before multiple categories keep their single category field unchanged.
+    const single=p?.categories===undefined
+    const row=check(p,{id:48,name:100,size:-40,...(single?{category:48}:{}),description:-850,image:90,featured:'bool',sample:'bool',published:'bool'})
+    if(!single){
+      const list=p.categories
+      if(!Array.isArray(list)||!list.length||list.length>catIds.size||new Set(list).size!==list.length)invalid('Choose at least one category for each product.')
+      row.categories=[...list]
+    }
+    if(!(single?[row.category]:row.categories).every(id=>catIds.has(id))||!/^[a-z0-9-]+$/.test(row.id)||ids.has(row.id))invalid('Check the product category and identifier.')
     if(p.inStock!==null&&typeof p.inStock!=='boolean')invalid('Select a stock status.')
     row.inStock=p.inStock
     ids.add(row.id)

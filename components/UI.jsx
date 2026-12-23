@@ -1,8 +1,25 @@
 'use client'
-import {useEffect,useRef, useState} from 'react'
-import {X,ChevronDown} from 'lucide-react'
+import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react'
+import {X,ChevronDown,Moon,Sun} from 'lucide-react'
+import {applyTheme,chooseTheme,storedTheme,systemTheme,watchSystemTheme} from '../lib/theme.mjs'
 export function Logo({shop,light=false}){
-  return <a className="logo" href="/" aria-label={shop.name+' home'}>{shop.wordmark.toLowerCase()==="julz"?<img src={light?"/wordmark-light.svg":"/wordmark.svg"} width="105" height="57" alt="Julz"/>:<strong>{shop.wordmark}</strong>}<span>{shop.tagline}</span></a>
+  return <a className="logo" href="/" aria-label={shop.name+' home'}>{shop.wordmark.toLowerCase()==="julz"?(light?<img src="/wordmark-light.svg" width="105" height="57" alt="Julz"/>:<>
+    <img className="on-light" src="/wordmark.svg" width="105" height="57" alt="Julz"/>
+    <img className="on-dark" src="/wordmark-light.svg" width="105" height="57" alt="Julz"/>
+  </>):<strong>{shop.wordmark}</strong>}<span>{shop.tagline}</span></a>
+}
+function watchTheme(onChange){
+  const watch=new MutationObserver(onChange)
+  watch.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']})
+  return ()=>watch.disconnect()
+}
+export function ThemeToggle(){
+  const theme=useSyncExternalStore(watchTheme,()=>document.documentElement.dataset.theme||'light',()=>'light')
+  // React's development remount clears attributes the head script set on <html>.
+  useLayoutEffect(()=>{applyTheme(storedTheme()||systemTheme())},[])
+  useEffect(watchSystemTheme,[])
+  const next=theme==='dark'?'light':'dark'
+  return <IconButton label={'Switch to '+next+' mode'} onClick={()=>chooseTheme(next)}>{theme==='dark'?<Sun/>:<Moon/>}</IconButton>
 }
 export function IconButton({label,children,className='',...rest}) {
   return <button type="button" className={'icon-button '+className} {...rest} title={label} aria-label={label}>{children}</button>
