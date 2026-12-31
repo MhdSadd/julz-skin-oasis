@@ -262,7 +262,7 @@ export default function Admin({ onLogout }) {
           ) : screen === 3 ? (
             <a
               className="outline"
-              href="/#reviews"
+              href="/review/"
               target="_blank"
               rel="noreferrer"
             >

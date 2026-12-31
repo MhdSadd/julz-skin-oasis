@@ -199,6 +199,14 @@ test('the shop can add an optional Cal.com consultation link',()=>{
     assert.throws(()=>validate(c),/booking link/,String(bad))
   }
 })
+test('a review request link opens the storefront review section',async()=>{
+  const page=await readFile(new URL('../app/review/page.js',import.meta.url),'utf8')
+  const store=await readFile(new URL('../components/Store.jsx',import.meta.url),'utf8')
+  const desk=await readFile(new URL('../components/Reviews.jsx',import.meta.url),'utf8')
+  assert.match(page,/<Store\/>/)
+  assert.match(store,/\/reviews\?/)
+  assert.match(desk,/location\.origin\+'\/review\/'/)
+})
 test('the storefront has no dashboard links and the owner page uses password sign-in',async()=>{
   const page=await readFile(new URL('../components/Store.jsx',import.meta.url),'utf8')
   const login=await readFile(new URL('../components/OwnerAccess.jsx',import.meta.url),'utf8')

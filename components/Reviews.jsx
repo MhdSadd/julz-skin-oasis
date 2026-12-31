@@ -79,7 +79,7 @@ export function Reviews({showReviews,paused}){
   return <section className={'voices '+(row?'with-reviews':'')} id="reviews" aria-labelledby="voices-title">
     <div className="wrap">
       <div className="voices-prompt">
-        <h2 id="voices-title">{row?'Customer reviews':'How was your visit?'}</h2>
+        <h2 id="voices-title" tabIndex={-1}>{row?'Customer reviews':'How was your visit?'}</h2>
         <p>Share your experience with Julz, from your first sheet mask to your latest wholesale order.</p>
         {paused?<p>New reviews are temporarily paused. Please check back soon.</p>:<button className="btn" onClick={()=>start(true)}>Write a review</button>}
       </div>
@@ -101,6 +101,22 @@ export function Reviews({showReviews,paused}){
   </section>
 }
 
+function ReviewInvite(){
+  const [url,setUrl]=useState(''),[copied,setCopied]=useState(false)
+  const box=useRef()
+  useEffect(()=>setUrl(location.origin+'/review/'),[])
+  async function copy(){
+    try{await navigator.clipboard.writeText(url);setCopied(true);setTimeout(()=>setCopied(false),2000)}
+    catch{box.current?.focus();box.current?.select()}
+  }
+  return <div className="review-invite">
+    <div><strong>Review request link</strong><p>Send this to customers. It opens the review section on the website.</p></div>
+    <div className="review-invite-row">
+      <input ref={box} readOnly value={url} aria-label="Review request link" onFocus={e=>e.target.select()}/>
+      <button type="button" className="outline" onClick={copy} disabled={!url}>{copied?'Copied':'Copy link'}</button>
+    </div>
+  </div>
+}
 export function ReviewDesk({draft,save,disabled,tell}){
   const [status,filter]=useState('pending'),[offset,page]=useState(0)
   const [data,read]=useState(null),[version,reload]=useState(0),[busy,loading]=useState(false),[error,warn]=useState('')
@@ -129,6 +145,7 @@ export function ReviewDesk({draft,save,disabled,tell}){
     save({...draft,shop:{...draft.shop,showReviews:!visible}},visible?'Published reviews hidden':'Published reviews visible')
   }
   return <section className="review-desk">
+    <ReviewInvite/>
     <div className="review-visibility">
       <div><strong>Show published reviews</strong><p>{visible?'Only reviews you publish appear on the site.':'All reviews are hidden. Customers can still submit new reviews.'}</p></div>
       <button type="button" className="switch" aria-label="Show published reviews" role="switch" aria-checked={visible} onClick={toggle} disabled={locked}><span/></button>
@@ -140,7 +157,7 @@ export function ReviewDesk({draft,save,disabled,tell}){
     {error&&<p role="alert" className="alert">{error}</p>}
     {!data&&busy&&<p role="status">Loading reviews…</p>}
     {data&&(!data.reviews.length?<div className="empty review-empty">
-      <Star/><h3>No {status} reviews</h3><p>{status==='pending'?'New reviews will appear here for your approval.':status==='published'?'Publish a customer review from the Pending or Hidden tab.':'Reviews you hide will stay here until you publish or delete them.'}</p><a href="/#reviews" className="underline" target="_blank" rel="noreferrer">View customer form</a>
+      <Star/><h3>No {status} reviews</h3><p>{status==='pending'?'New reviews will appear here for your approval.':status==='published'?'Publish a customer review from the Pending or Hidden tab.':'Reviews you hide will stay here until you publish or delete them.'}</p><a href="/review/" className="underline" target="_blank" rel="noreferrer">View customer form</a>
     </div>:<>
       {data.reviews.map(row=><article key={row.id} className="review-entry">
         <div className="review-byline"><strong>{row.author}</strong><time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString('en-NG',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Lagos'})}</time></div>

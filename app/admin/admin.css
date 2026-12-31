@@ -155,6 +155,11 @@
 .service-edit summary strong{flex:1}
 .service-edit .destruct{justify-self:start}
 .service-edit{scroll-margin-top:10px}
+.review-invite{background:#e6eee2;border-radius:16px;padding:22px 26px;margin:18px 0 0}
+.review-invite p{font-size:.94rem;margin-top:4px;line-height:1.5;color:var(--muted)}
+.review-invite-row{display:flex;gap:10px;margin-top:14px;align-items:center}
+.review-invite-row input{flex:1;min-width:0;min-height:45px;padding:10px 14px;border:1px solid var(--border);border-radius:10px;background:#fff}
+.review-invite-row .outline{flex:none;min-height:45px;padding-inline:18px}
 .review-visibility{background:#e6eee2;border-radius:16px;padding:22px 26px;margin:18px 0;flex-wrap:nowrap}
 .review-visibility p{font-size:.94rem;margin-top:4px;line-height:1.5;color:var(--muted)}
 .switch{width:46px;height:27px;border-radius:40px;background:#77857a;flex-shrink:0}
@@ -185,7 +190,9 @@
   .cat-entry{gap:10px;grid-template-columns:minmax(0,1fr) 36px}
   .cat-entry>span{margin:0;grid-area:2/1/3/3}
   .cat-entry .icon-button{width:35px}
-  .review-visibility{padding:17px}
+  .review-invite,.review-visibility{padding:17px}
+  .review-invite-row{flex-wrap:wrap}
+  .review-invite-row .outline{width:100%}
   .review-filters{gap:6px}
   .review-filters button:not(.icon-button){padding:9px 12px;font-size:.9rem}
   .review-filters .icon-button{width:32px}

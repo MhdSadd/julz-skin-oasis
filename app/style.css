@@ -466,6 +466,7 @@ footer .logo:has(img) span{color:white}
 .voices .wrap{display:grid;grid-template-columns:1fr 1.2fr;gap:7%;align-items:center;padding:clamp(52px,6vw,110px) 4%}
 .voices-prompt{position:relative}
 .voices-prompt h2{font-size:clamp(2.65rem,4vw,5.35rem);text-wrap:balance}
+.voices-prompt h2:focus{outline:none}
 .voices-prompt p{max-width:35ch;font-size:1.05rem;line-height:1.6;margin:17px 0 25px;color:#334b3d}
 .voices-art{position:absolute;right:6%;width:44%;opacity:.115;transform:rotate(-12deg);pointer-events:none}
 .voices-art img{width:100%}

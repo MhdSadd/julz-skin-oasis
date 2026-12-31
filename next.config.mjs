@@ -5,6 +5,9 @@ export default {
   devIndicators: false,
   images: {unoptimized:true},
   experimental: {cpus:2},
+  async redirects(){
+    return [{source:'/reviews',destination:'/review/',permanent:false},{source:'/reviews/',destination:'/review/',permanent:false}]
+  },
   async headers(){
     return [
       {source:'/:path*',headers:[

@@ -1,5 +1,5 @@
 'use client'
-import {useEffect,useState,useRef,useMemo,createContext,useContext} from 'react'
+import {useEffect,useLayoutEffect,useState,useRef,useMemo,createContext,useContext} from 'react'
 import Cal,{getCalApi} from '@calcom/embed-react'
 import {Search,Heart,Menu,ShoppingBag,MapPin,Phone,Clock3,Plus,Minus,Trash2,MessageCircle,Copy,Play,Pause,Maximize2,ChevronLeft,ChevronRight,Volume2,VolumeX,CalendarDays} from 'lucide-react'
 import {Logo,Modal,IconButton,Select,ThemeToggle,useStored,request} from './UI'
@@ -60,7 +60,7 @@ export default function Store({catalogue=false}){
         if(!active||stamp!==serial)return
         setError(false)
         setData(old=>old.revision===result.revision&&old.paused===result.paused?old:result)
-        document.title=(catalogue?'Shop | ':'')+result.content.shop.name
+        document.title=(/^\/reviews?\/?$/.test(location.pathname)?'Leave a review | ':catalogue?'Shop | ':'')+result.content.shop.name
       }catch{if(active)setError(true)}finally{if(active)setReady(true)}
     }
     browse()
@@ -71,15 +71,25 @@ export default function Store({catalogue=false}){
     window.addEventListener('popstate',browse)
     return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',onFocus);window.removeEventListener('popstate',browse)}
   },[catalogue])
-  // Align direct links again once the saved services and product grid have their final height.
-  useEffect(()=>{
-    if(!ready||!/^#(services|masks|reviews|visit)$/.test(location.hash))return
-    const hash=location.hash
-    const frame=requestAnimationFrame(()=>{
-      if(hash===location.hash)document.getElementById(hash.slice(1))?.scrollIntoView({behavior:'instant',block:'start'})
-    })
-    return ()=>cancelAnimationFrame(frame)
-  },[ready])
+  // Keep a shared section link in place while images and the catalogue settle. Stop as soon as the visitor scrolls.
+  useLayoutEffect(()=>{
+    const invited=/^\/reviews?\/?$/.test(location.pathname)
+    const id=invited?'reviews':/^#(services|masks|reviews|visit)$/.test(location.hash)?location.hash.slice(1):null
+    if(!id)return
+    const land=()=>document.getElementById(id)?.scrollIntoView({behavior:'instant',block:'start'})
+    land()
+    if(invited)document.getElementById('voices-title')?.focus({preventScroll:true})
+    let held=true
+    const release=()=>{held=false;watch.disconnect()}
+    const watch=new ResizeObserver(()=>{if(held)land()})
+    watch.observe(document.body)
+    const timer=setTimeout(release,6000)
+    const onKey=e=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key))release()}
+    addEventListener('wheel',release,{passive:true,once:true})
+    addEventListener('touchmove',release,{passive:true,once:true})
+    addEventListener('keydown',onKey)
+    return ()=>{release();clearTimeout(timer);removeEventListener('wheel',release);removeEventListener('touchmove',release);removeEventListener('keydown',onKey)}
+  },[])
   function filter(id){setCat(id);history.pushState(null,'',linkFor(id))}
   const value={...data.content,catalogue,panel,category,filter,categoryName,bag,saved,favourites,count,bagProducts,toggle,add,update,show,open:setDetail,close,query,setQuery,ready,error}
   return <Context.Provider value={value}>
