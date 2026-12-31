@@ -7,7 +7,7 @@ const ratings=['Poor','Fair','Good','Very good','Excellent']
 export function Stars({value}){
   return <span className="stars" role="img" aria-label={value+' out of 5 stars'}>{ratings.map((s,i)=><Star aria-hidden key={s} size={20} fill={i<value?'currentColor':'none'}/>)}</span>
 }
-function ReviewForm({onClose}){
+function ReviewForm({onClose,autoPublish,showReviews}){
   const [rating,rate]=useState(0),[hover,preview]=useState(0)
   const [name,write]=useState(''),[comment,say]=useState(''),[consent,agree]=useState(false)
   const [busy,lock]=useState(false),[error,warn]=useState(''),[done,complete]=useState(false)
@@ -26,7 +26,7 @@ function ReviewForm({onClose}){
   return <Modal label={done?'Review received':'Write a review'} styleName="review-form" onClose={()=>{if(!busy)onClose()}}>
     {done?<div className="thanks" role="status">
       <span><Check size={28}/></span>
-      <h3>Thank you, {name.trim()}.</h3><p>Your review is with Julz. It will only appear on the website if the shop approves it.</p>
+      <h3>Thank you, {name.trim()}.</h3><p>{autoPublish?(showReviews?'Your review is now on the website.':'Your review has been published.'):'Your review is with Julz. It will only appear on the website if the shop approves it.'}</p>
       <button className="btn" onClick={onClose}>Done</button>
     </div>:<form className="panel-body" onSubmit={submit}>
       <fieldset><legend>How was your experience?</legend>
@@ -42,14 +42,14 @@ function ReviewForm({onClose}){
       <label className="review-field">Your review<textarea name="comment" required value={comment} rows={5} maxLength={800} placeholder="Tell us about your masks, consultation or time with Julz." onChange={e=>say(e.target.value)}/><small>{comment.length} / 800</small></label>
       <label hidden aria-hidden="true">Website<input name="website" tabIndex={-1} autoComplete="off"/></label>
       <p>Leave out phone numbers, order details and any private information.</p>
-      <label className="check"><input type="checkbox" required checked={consent} onChange={e=>agree(e.target.checked)}/>Julz may publish my display name, rating and review after approval.</label>
+      <label className="check"><input type="checkbox" required checked={consent} onChange={e=>agree(e.target.checked)}/>Julz may publish my display name, rating and review{autoPublish?'':' after approval'}.</label>
       {error&&<p role="alert">{error}</p>}
       <button type="submit" disabled={busy} className="btn wide">{busy?'Submitting…':'Submit review'}</button>
     </form>}
   </Modal>
 }
 
-export function Reviews({showReviews,paused}){
+export function Reviews({showReviews,autoPublish,paused}){
   const [open,start]=useState(false)
   const [rows,set]=useState([]),[index,choose]=useState(0),[more,nextPage]=useState(false),[busy,setBusy]=useState(false)
   const [retry,setRetry]=useState(0),[error,warn]=useState(false)
@@ -97,7 +97,7 @@ export function Reviews({showReviews,paused}){
       </div>:<div className="voices-art" aria-hidden><img src="/wordmark.svg" alt=""/></div>}
       {showReviews&&error&&<button className="underline" onClick={()=>setRetry(r=>r+1)}>Reload reviews</button>}
     </div>
-    {open&&<ReviewForm onClose={()=>start(false)}/>}
+    {open&&<ReviewForm autoPublish={autoPublish} showReviews={showReviews} onClose={()=>{start(false);if(autoPublish&&showReviews)load()}}/>}
   </section>
 }
 
@@ -118,7 +118,8 @@ function ReviewInvite(){
   </div>
 }
 export function ReviewDesk({draft,save,disabled,tell}){
-  const [status,filter]=useState('pending'),[offset,page]=useState(0)
+  const auto=draft.shop.autoPublishReviews!==false
+  const [status,filter]=useState(auto?'published':'pending'),[offset,page]=useState(0)
   const [data,read]=useState(null),[version,reload]=useState(0),[busy,loading]=useState(false),[error,warn]=useState('')
   const visible=draft.shop.showReviews!==false
   const locked=busy||disabled
@@ -144,10 +145,17 @@ export function ReviewDesk({draft,save,disabled,tell}){
   function toggle(){
     save({...draft,shop:{...draft.shop,showReviews:!visible}},visible?'Published reviews hidden':'Published reviews visible')
   }
+  function toggleAuto(){
+    save({...draft,shop:{...draft.shop,autoPublishReviews:!auto}},auto?'New reviews will wait for approval':'New reviews will publish as they arrive')
+  }
   return <section className="review-desk">
     <ReviewInvite/>
     <div className="review-visibility">
-      <div><strong>Show published reviews</strong><p>{visible?'Only reviews you publish appear on the site.':'All reviews are hidden. Customers can still submit new reviews.'}</p></div>
+      <div><strong>Auto-publish reviews</strong><p>{auto?'New reviews appear on the website as soon as they are submitted. Hide any review you do not want shown.':'New reviews wait in Pending until you publish them.'}</p></div>
+      <button type="button" className="switch" aria-label="Auto-publish reviews" role="switch" aria-checked={auto} onClick={toggleAuto} disabled={locked}><span/></button>
+    </div>
+    <div className="review-visibility">
+      <div><strong>Show published reviews</strong><p>{visible?(auto?'Published reviews appear on the site.':'Only reviews you publish appear on the site.'):'All reviews are hidden. Customers can still submit new reviews.'}</p></div>
       <button type="button" className="switch" aria-label="Show published reviews" role="switch" aria-checked={visible} onClick={toggle} disabled={locked}><span/></button>
     </div>
     <div className="review-filters">
@@ -157,7 +165,7 @@ export function ReviewDesk({draft,save,disabled,tell}){
     {error&&<p role="alert" className="alert">{error}</p>}
     {!data&&busy&&<p role="status">Loading reviews…</p>}
     {data&&(!data.reviews.length?<div className="empty review-empty">
-      <Star/><h3>No {status} reviews</h3><p>{status==='pending'?'New reviews will appear here for your approval.':status==='published'?'Publish a customer review from the Pending or Hidden tab.':'Reviews you hide will stay here until you publish or delete them.'}</p><a href="/review/" className="underline" target="_blank" rel="noreferrer">View customer form</a>
+      <Star/><h3>No {status} reviews</h3><p>{status==='pending'?(auto?'Reviews waiting from before auto-publish will appear here.':'New reviews will appear here for your approval.'):status==='published'?(auto?'New reviews appear here as soon as customers submit them.':'Publish a customer review from the Pending or Hidden tab.'):'Reviews you hide will stay here until you publish or delete them.'}</p><a href="/review/" className="underline" target="_blank" rel="noreferrer">View customer form</a>
     </div>:<>
       {data.reviews.map(row=><article key={row.id} className="review-entry">
         <div className="review-byline"><strong>{row.author}</strong><time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString('en-NG',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Lagos'})}</time></div>

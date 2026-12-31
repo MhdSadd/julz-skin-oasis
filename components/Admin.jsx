@@ -30,6 +30,8 @@ import {
   defaultStore,
   formatPrice,
   searchProducts,
+  pageSlice,
+  productPageSize,
 } from "../lib/store.mjs";
 const sections = [
   ["Products", Package, "Manage your catalogue and stock."],
@@ -42,7 +44,7 @@ const sections = [
   [
     "Reviews",
     MessagesSquare,
-    "Choose which customer reviews appear on the website.",
+    "Publish new reviews automatically, or approve them first.",
   ],
   ["Homepage", PanelsTopLeft, "Edit banners, links and featured products."],
   [
@@ -422,7 +424,9 @@ function Inventory({
 }) {
   const [search, setQuery] = useState(""),
     [cat, setCat] = useState("all"),
-    [status, state] = useState("all");
+    [status, state] = useState("all"),
+    [page, setPage] = useState(0),
+    [size, setSize] = useState(productPageSize);
   const items = searchProducts(products, search, categories).filter(
     (p) =>
       (cat === "all" || p.categories.includes(cat)) &&
@@ -433,6 +437,8 @@ function Inventory({
         (status === "available" && p.inStock) ||
         (status === "sample" && p.sample)),
   );
+  const shown = pageSlice(items, page, size);
+  useEffect(() => setPage(0), [search, cat, status, size]);
   const sampleCount = products.filter((p) => p.sample).length;
   function visibility() {
     const next = !shop.showSamples;
@@ -481,13 +487,19 @@ function Inventory({
             placeholder="Search products"
             aria-label="Search products"
             value={search}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(0);
+            }}
           />
         </label>
         <Select
           aria-label="Filter by category"
           value={cat}
-          onChange={(e) => setCat(e.target.value)}
+          onChange={(e) => {
+            setCat(e.target.value);
+            setPage(0);
+          }}
         >
           <option value="all">All categories</option>
           {categories.map((c) => (
@@ -499,7 +511,10 @@ function Inventory({
         <Select
           aria-label="Filter by stock"
           value={status}
-          onChange={(e) => state(e.target.value)}
+          onChange={(e) => {
+            state(e.target.value);
+            setPage(0);
+          }}
         >
           <option value="all">All statuses</option>
           <option value="available">In stock</option>
@@ -517,7 +532,7 @@ function Inventory({
           <span>Stock</span>
           <span>Edit</span>
         </div>
-        {items.map((p) => (
+        {shown.rows.map((p) => (
           <div className="stock-row" key={p.id}>
             <button
               className="admin-prod"
@@ -576,6 +591,7 @@ function Inventory({
                   setQuery("");
                   setCat("all");
                   state("all");
+                  setPage(0);
                 }}
               >
                 Clear filters
@@ -584,6 +600,39 @@ function Inventory({
           </div>
         )}
       </section>
+      {items.length > size && (
+        <div className="stock-pages">
+          <label>
+            Show
+            <Select
+              aria-label="Products per page"
+              value={size}
+              onChange={(e) => setSize(Number(e.target.value))}
+            >
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+              <option value={100}>100</option>
+            </Select>
+          </label>
+          <button
+            className="outline"
+            disabled={shown.page === 0}
+            onClick={() => setPage(shown.page - 1)}
+          >
+            Previous
+          </button>
+          <span>
+            {shown.start}–{shown.end} of {items.length}
+          </span>
+          <button
+            className="outline"
+            disabled={shown.page >= shown.pages - 1}
+            onClick={() => setPage(shown.page + 1)}
+          >
+            Next
+          </button>
+        </div>
+      )}
     </>
   );
 }

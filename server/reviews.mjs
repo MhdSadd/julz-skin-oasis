@@ -28,8 +28,10 @@ export async function submit(req,storage,input){
   const data=JSON.stringify([created_at.slice(0,10),author.toLowerCase(),comment.toLowerCase().replace(/\s+/g,' '),rating])
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data))
   const duplicate_key=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')
-  // The database assigns "pending" even when a caller attempts to include a moderation field.
-  await storage.submitReview({id:crypto.randomUUID(),author,rating,comment,created_at,duplicate_key})
+  // Status comes from the shop setting, never from the submitted form.
+  const shop=(await storage.read())?.content?.shop
+  const status=shop?.autoPublishReviews===false?'pending':'published'
+  await storage.submitReview({id:crypto.randomUUID(),author,rating,comment,created_at,duplicate_key,status})
 }
 export async function listReviews(storage,url,admin){
   const state=admin?(url.searchParams.get('status')||'pending'):'published'

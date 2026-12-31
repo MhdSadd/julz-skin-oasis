@@ -4,7 +4,7 @@ import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {serve} from '../server/api.mjs'
-import {defaultStore,withDefaults,searchProducts,calPath} from '../lib/store.mjs'
+import {defaultStore,withDefaults,searchProducts,calPath,pageSlice} from '../lib/store.mjs'
 import {storageFor} from '../server/storage.mjs'
 import {hash,readBackup,staticFiles} from '../scripts/backup.mjs'
 import {move} from '../scripts/restore.mjs'
@@ -74,11 +74,11 @@ test('no self-publication, consent enforced and moderation needs owner access',a
   const storage=store()
   let saved
   storage.submitReview=async row=>{saved=row}
-  const payload={author:'Test',rating:4,comment:'Example',status:'published',consent:true}
+  const payload={author:'Test',rating:4,comment:'Example',status:'hidden',consent:true}
   const post={storage,method:'POST',payload}
   assert.equal((await call('/api/reviews',{...post,payload:{...payload,consent:false}})).status,400)
   assert.equal((await call('/api/reviews',post)).status,202)
-  assert.ok(!('status' in saved))
+  assert.equal(saved.status,'published','reviews publish on submission by default')
   storage.reviews=async()=>[{...saved,status:'pending'}]
   assert.deepEqual((await (await call('/api/reviews',{storage})).json()).reviews,[])
   assert.equal((await call('/api/admin/reviews',{method:'PATCH',token:'other'})).status,403)
@@ -87,6 +87,9 @@ test('no self-publication, consent enforced and moderation needs owner access',a
   assert.deepEqual(visible.reviews,[{id:saved.id,author:'Test',rating:4,comment:'Example'}])
   storage.read=async()=>({content:{shop:{showReviews:false}}})
   assert.deepEqual((await (await call('/api/reviews',{storage})).json()).reviews,[])
+  storage.read=async()=>({content:{shop:{autoPublishReviews:false}}})
+  assert.equal((await call('/api/reviews',post)).status,202)
+  assert.equal(saved.status,'pending','turning auto-publish off holds new reviews for approval')
 })
 test('media upload tickets and final validation need the right type and size',async()=>{
   const bytes=await readFile(new URL('../public/images/film.webp',import.meta.url))
@@ -198,6 +201,32 @@ test('the shop can add an optional Cal.com consultation link',()=>{
     c.shop.booking=bad
     assert.throws(()=>validate(c),/booking link/,String(bad))
   }
+})
+test('auto-publish stays optional so older shop backups still validate',()=>{
+  const c=structuredClone(defaultStore)
+  assert.equal(validate(c).shop.autoPublishReviews,true)
+  delete c.shop.autoPublishReviews
+  assert.ok(!('autoPublishReviews' in validate(c).shop),'shops saved before this setting still validate unchanged')
+  assert.equal(withDefaults(c).shop.autoPublishReviews,true)
+  c.shop.autoPublishReviews=false
+  assert.equal(validate(c).shop.autoPublishReviews,false)
+  c.shop.autoPublishReviews='yes'
+  assert.throws(()=>validate(c),/autoPublishReviews/)
+})
+test('the admin product list pages in groups of 25',()=>{
+  const items=Array.from({length:60},(_,i)=>i)
+  assert.deepEqual(pageSlice(items,0).rows,items.slice(0,25))
+  assert.deepEqual(pageSlice(items,1),{rows:items.slice(25,50),page:1,pages:3,start:26,end:50})
+  assert.equal(pageSlice(items,9).page,2,'a page past the end stays on the last page')
+  assert.equal(pageSlice(items.slice(0,10),0).pages,1)
+})
+test('uploaded media can be cached by the browser, and shop data stays uncached',async()=>{
+  const storage=store()
+  storage.link=async()=>'https://example.supabase.co/signed'
+  const media=await call('/media/'+crypto.randomUUID()+'.webp',{storage})
+  assert.equal(media.status,307)
+  assert.match(media.headers.get('cache-control'),/private, max-age=1800/)
+  assert.match((await call('/api/store',{storage})).headers.get('cache-control'),/no-store/)
 })
 test('a review request link opens the storefront review section',async()=>{
   const page=await readFile(new URL('../app/review/page.js',import.meta.url),'utf8')

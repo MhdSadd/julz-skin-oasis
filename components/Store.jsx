@@ -99,7 +99,7 @@ export default function Store({catalogue=false}){
     <main id="main">
       {error&&<div className="status">We couldn’t refresh the catalogue. <button className="underline" onClick={()=>location.reload()}>Try again</button></div>}
       {catalogue?<Catalogue/>:<><Hero/><Services/><Featured/></>}
-      <Reviews showReviews={shop.showReviews!==false} paused={data.paused}/>
+      <Reviews showReviews={shop.showReviews!==false} autoPublish={shop.autoPublishReviews!==false} paused={data.paused}/>
       <Visit/>
     </main>
     <Footer/>

@@ -48,7 +48,8 @@ async function api(req,storage,owner,enabled){
     if(path.startsWith('/media/')&&(read||req.method==='HEAD')){
       const name=path.slice(7)
       const url=await storage.link(name)
-      return new Response(null,{status:307,headers:{location:url,'Cache-Control':'private, no-store'}})
+      // The file name is unique to this upload, but the signed link inside the redirect expires after an hour.
+      return new Response(null,{status:307,headers:{location:url,'Cache-Control':'private, max-age=1800'}})
     }
     if(!read&&!enabled)throw new Problem(503,'Changes are paused during setup. Please try again later.')
     if(path==='/api/store' && read){

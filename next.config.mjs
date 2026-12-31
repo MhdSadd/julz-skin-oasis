@@ -15,7 +15,9 @@ export default {
         {key:'Referrer-Policy',value:'strict-origin-when-cross-origin'},
         {key:'Content-Security-Policy',value:"frame-ancestors 'none'; object-src 'none'; base-uri 'self'"},
       ]},
-      {source:'/admin/:path*',headers:[{key:'X-Robots-Tag',value:'noindex, nofollow'},{key:'Referrer-Policy',value:'no-referrer'}]}
+      {source:'/admin/:path*',headers:[{key:'X-Robots-Tag',value:'noindex, nofollow'},{key:'Referrer-Policy',value:'no-referrer'}]},
+      {source:'/:folder(images|films)/:path*',headers:[{key:'Cache-Control',value:'public, max-age=86400, stale-while-revalidate=604800'}]},
+      {source:'/:file(icon.svg|wordmark.svg|wordmark-light.svg)',headers:[{key:'Cache-Control',value:'public, max-age=86400, stale-while-revalidate=604800'}]}
     ]
   }
 }

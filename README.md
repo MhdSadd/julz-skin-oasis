@@ -1,6 +1,6 @@
 # Julz Scents and Skin Oasis
 
-This is the standalone Next.js and Node.js edition for your own hosting account. It uses Supabase Auth for the owner, Postgres for the catalogue and customer reviews, and a private Storage bucket for uploads. There is no ChatGPT sign-in or dashboard link on the storefront. Bookmark /admin/ on the new host. Public reviews start in Pending. Only the configured owner can approve them.
+This is the standalone Next.js and Node.js edition for your own hosting account. It uses Supabase Auth for the owner, Postgres for the catalogue and customer reviews, and a private Storage bucket for uploads. There is no ChatGPT sign-in or dashboard link on the storefront. Bookmark /admin/ on the new host. New reviews publish as soon as they are submitted. The owner can turn that off, and can hide any review.
 
 The original site remains separate. Its authorised Sites account is needed for the one-time export. The original store is still accepting changes until you choose Pause changes.
 
@@ -83,7 +83,7 @@ A successful run prints VERIFIED. Running the importer again against populated t
 
 - Check /, /shop/ and /admin/ on the assigned hostname. Test the owner login and sign-out. Compare the two stores, play both videos, check product photos and verify Pending, Published and Hidden counts. Check in a private window that drafts are absent and admin data requires a login.
 - Keep both stores read-only until verification passes. Set JULZ_WRITES_ENABLED=true only for the new production host and redeploy. Leave the original paused. On a Node server restart the process with the new flag.
-- Verify saving an unpublished product with an image and a review that remains pending. Only publish real feedback with the customer's permission. Test password reset. Update your custom domain or links after checks pass. The chatgpt.site URL remains with Sites. A visitor's bag and wishlist are local to the old browser origin. The shop processes enquiries and has no order, payment or customer-password database to transfer.
+- Verify saving an unpublished product with an image and a review that publishes on submission. Turn auto-publish off and confirm the next review waits in Pending. Only publish real feedback with the customer's permission. Test password reset. Update your custom domain or links after checks pass. The chatgpt.site URL remains with Sites. A visitor's bag and wishlist are local to the old browser origin. The shop processes enquiries and has no order, payment or customer-password database to transfer.
 - If moving a custom domain, copy the exact DNS values Vercel displays for that domain, preserve unrelated email records and verify HTTPS. Bookmarks for the owner should point to the new /admin/ URL. Keep the previous installation and backup until the owner has accepted the transfer.
 - Before the new store has accepted any edits or reviews, rollback is simple. Keep writes disabled on the new host, return traffic to the original site and use Resume changes there. After new writes, stop writes on both sites, back up Supabase database and Storage independently, and reconcile changes before switching. The sites never sync automatically.
 

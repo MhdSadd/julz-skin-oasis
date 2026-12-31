@@ -38,7 +38,11 @@ export function validate(data) {
   link(shop.instagram,['instagram.com','www.instagram.com'],'Instagram')
   link(shop.tiktok,['tiktok.com','www.tiktok.com'],'TikTok')
   link(shop.facebook,['facebook.com','www.facebook.com','fb.com'],'Facebook')
-  // Optional so backups from before online booking still validate unchanged.
+  // Optional so backups from before these settings still validate unchanged.
+  if(data.shop.autoPublishReviews!==undefined){
+    if(typeof data.shop.autoPublishReviews!=='boolean')invalid('Check autoPublishReviews.')
+    shop.autoPublishReviews=data.shop.autoPublishReviews
+  }
   if(data.shop.booking!==undefined){
     const v=data.shop.booking
     if(typeof v!=='string'||v.length>250)invalid('Please check the booking link (up to 250 characters).')

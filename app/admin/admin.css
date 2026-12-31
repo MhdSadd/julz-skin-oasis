@@ -181,6 +181,10 @@
 .review-actions>.icon-button{margin-left:auto;color:#8b3625}
 .review-actions :is(.btn,.outline){min-height:41px}
 .review-pages{margin:16px 0}
+.stock-pages{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;margin:16px 0 0}
+.stock-pages label{display:flex;align-items:center;gap:8px;margin-right:auto;color:var(--muted);font-size:.9rem}
+.stock-pages .select select{height:41px}
+.stock-pages .outline{min-height:41px;padding-inline:16px}
 @media(max-width:970px){.sidebar nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.sidebar nav button{padding:11px 3px;gap:6px}}
 @media(max-width:670px){
   .sidebar nav{gap:4px}.sidebar nav button{font-size:.9rem}
